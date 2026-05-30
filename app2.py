@@ -10,6 +10,7 @@ from google import genai
 from google.genai import types
 import io
 import json
+import os
 
 # Konfigurasi Halaman Streamlit
 st.set_page_config(page_title="Generator Kartu Soal AI", layout="wide")
@@ -17,7 +18,46 @@ st.set_page_config(page_title="Generator Kartu Soal AI", layout="wide")
 st.title("✨ Generator Kartu Soal Otomatis Berbasis AI")
 st.write("Upload file Excel Kisi-kisi dan Word Soal Anda, AI Gemini akan menyusun Kartu Soal siap cetak.")
 
-# Fungsi pembantu Word (Shading & Margin)
+# --- FUNGSI GENERATE TEMPLATE OTOMATIS (PENGAMAN) ---
+def generate_excel_template():
+    """Membuat file excel template instan di memori"""
+    kolom = [
+        'NO', 'CAPAIAN PEMBELAJARAN (CP)', 'TUJUAN PEMBELAJARAN (TP)', 
+        'MATERI', 'INDIKATOR SOAL', 'LEVEL KOGNITIF', 'BENTUK SOAL', 
+        'NO SOAL', 'SKOR', 'KUNCI JAWABAN'
+    ]
+    # Beri 1 baris contoh kosong/dummy
+    data = [{k: "" for k in kolom}]
+    data[0]['NO'] = 1
+    data[0]['MATERI'] = "Contoh: Jaringan Komputer"
+    data[0]['NO SOAL'] = 1
+    
+    df = pd.DataFrame(data)
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+        df.to_excel(writer, index=False, sheet_name='Kisi-kisi')
+    buffer.seek(0)
+    return buffer
+
+def generate_word_template():
+    """Membuat file word template instan di memori"""
+    doc = Document()
+    doc.add_heading('TEMPLATE DOKUMEN BANK SOAL', level=1)
+    doc.add_paragraph("Petunjuk: Tuliskan soal Anda di bawah ini secara berurutan. Anda tidak perlu menggunakan format kaku, cukup pastikan nomor soal tertulis jelas agar AI mudah menjodohkannya.")
+    doc.add_paragraph("\n")
+    
+    doc.add_heading('Soal 1', level=2)
+    doc.add_paragraph("Berikut ini yang merupakan komponen perangkat keras (hardware) komputer adalah...\nA. Operating System\nB. Central Processing Unit (CPU)\nC. Microsoft Office\nD. Web Browser")
+    
+    doc.add_heading('Soal 2', level=2)
+    doc.add_paragraph("Jelaskan perbedaan utama antara LAN dan WAN!")
+    
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    return buffer
+
+# --- FUNGSI FORMATTING WORD ---
 def set_cell_background(cell, fill_hex):
     tcPr = cell._tc.get_or_add_tcPr()
     shd = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill_hex}"/>')
@@ -127,8 +167,30 @@ def buat_docx(kartu_soal_list, iden):
     buffer.seek(0)
     return buffer
 
-# --- TAMPILAN SIDEBAR INPUT ---
+# --- TAMPILAN SIDEBAR INPUT & TEMPLATE DOWLOAD ---
 with st.sidebar:
+    st.header("📥 Download Template")
+    st.write("Silakan unduh format di bawah ini agar data Anda terbaca sempurna oleh AI:")
+    
+    # Tombol Unduh Template Excel
+    excel_tpl = generate_excel_template()
+    st.download_button(
+        label="📊 Download Template Kisi-kisi (Excel)",
+        data=excel_tpl,
+        file_name="Template_Kisi_Kisi.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    
+    # Tombol Unduh Template Word
+    word_tpl = generate_word_template()
+    st.download_button(
+        label="📄 Download Template Soal (Word)",
+        data=word_tpl,
+        file_name="Template_Dokumen_Soal.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    
+    st.markdown("---")
     st.header("📋 Identitas Ujian")
     api_key = st.text_input("Gemini API Key", type="password", help="Dapatkan gratis di Google AI Studio")
     satuan_pendidikan = st.text_input("Satuan Pendidikan", "SMA NEGERI REKAP")
@@ -172,10 +234,10 @@ if 'hasil_ai' in st.session_state:
         'kelas_semester': kelas_semester, 'tahun_ajaran': tahun_ajaran, 'penyusun': penyusun
     }
     
-    # Tombol Download Word
+    # Tombol Download Word Hasil
     docx_buffer = buat_docx(st.session_state['hasil_ai'], identitas_dict)
     st.download_button(
-        label="📄 Download Hasil Kartu Soal (Word .docx)",
+        label="📥 Download Hasil Kartu Soal (Word .docx)",
         data=docx_buffer,
         file_name="Hasil_Kartu_Soal_AI.docx",
         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
